@@ -39,7 +39,7 @@ If PostgreSQL is running on another port, use that port in `DATABASE_URL`. Do no
 ```powershell
 npm install
 npx prisma generate
-npx prisma migrate dev --name init
+npx prisma db push
 npm run seed
 npm run dev
 ```
@@ -170,3 +170,31 @@ For production, change `API_PUBLIC_URL` and `CLIENT_URL` to your HTTPS deploymen
 - Employer-owned vacancy status controls backed by an authenticated API endpoint.
 - Existing visual theme, component styling and responsive shell retained.
 - See `docs/PROJECT_SCOPE.md` for implemented functionality and remaining service-integration boundaries.
+
+
+## Database-backed workspaces and role permissions
+All career workspace records are stored per signed-in user in PostgreSQL. The backend validates the module name, checks the caller's role and any administrator-configured permission override, and scopes updates/deletes to the record owner. The Administrator > Roles & Permissions screen saves per-role View/Create/Update/Delete overrides in PostgreSQL. Permission changes and workspace mutations create audit log entries.
+
+For a fresh local development database, after setting `DATABASE_URL` run:
+
+```powershell
+npx prisma generate
+npx prisma db push
+npm run seed
+```
+
+For an existing database, make a PostgreSQL backup before applying schema changes. `prisma db push` updates the development schema to match the Prisma models; it is not a substitute for a reviewed production migration. For production, generate and review a Prisma migration, test it against a staging backup, and then deploy it.
+
+## Google sign-in
+Google OAuth account creation and sign-in are implemented using the Google OAuth 2.0 authorization-code flow. They cannot complete until you create a Google OAuth web client and configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `API_PUBLIC_URL`, and the exact callback URL in Google Cloud Console. Local callback: `http://localhost:5000/api/auth/google/callback`. Keep the client secret server-side and never commit `.env`.
+
+## Honest implementation boundary
+This ZIP is a substantially upgraded full-stack development build, not a claim that every proposal feature is production-complete. Live generative AI requires an AI provider/service and API credentials; mobile apps, Socket.IO messaging, secure object storage, QR credential verification, full audit-log administration, and several specialized workflows still require implementation and external configuration. The existing AI pages clearly identify this boundary rather than fabricating AI output. Use HTTPS, strong production secrets, SMTP, backups, monitoring, security review and tested migrations before public deployment.
+
+
+## Existing data and feature preservation
+The previous browser-local records for each module are retained in local storage. On the first visit to that module after signing in, if the matching PostgreSQL workspace is empty, the application attempts to import those records into the signed-in account. The original browser copy is not deleted. Recruitment records continue to use the existing PostgreSQL job/application tables and routes.
+
+## Role-based UI upgrade
+
+See `docs/ROLE_BASED_UI_UPGRADE.md` for the feature-focused page layouts, password-change flow, preserved functionality, integration limitations, and testing instructions.

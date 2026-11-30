@@ -14,6 +14,15 @@ router.get("/", async (_req, res) => {
   res.json({ users });
 });
 
+
+router.get("/audit-logs", async (_req, res) => {
+  const logs = await prisma.auditLog.findMany({
+    take: 100,
+    orderBy: { createdAt: "desc" }
+  });
+  res.json({ logs });
+});
+
 router.post("/", async (req: AuthRequest, res) => {
   const { fullName, email, password, role } = req.body;
   if (!fullName || !email || !password || String(password).length < 8)

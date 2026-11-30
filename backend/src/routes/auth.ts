@@ -1,4 +1,5 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
@@ -7,10 +8,12 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 import { sendMail } from "../services/email";
 
 const router = Router();
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { message: "Too many sign-in attempts. Try again in 15 minutes." } });
+const recoveryLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { message: "Too many recovery requests. Try again later." } });
 const signToken = (u: { id: string; role: string; email: string }) =>
   jwt.sign(u, process.env.JWT_SECRET || "dev-only-secret", { expiresIn: "2d" });
 
-router.post("/register", async (req, res) => {
+router.post("/register", recoveryLimiter, async (req, res) => {
   try {
     const { fullName, email, password, role } = req.body;
     if (!fullName?.trim() || !email?.trim() || !password || password.length < 8)
@@ -30,8 +33,8 @@ router.post("/register", async (req, res) => {
       }
     });
     const link = `${process.env.CLIENT_URL || "http://localhost:5173"}/verify-email?token=${verificationToken}`;
-    await sendMail(user.email, "Verify your SKILLNEX account", `<p>Welcome to SKILLNEX, ${user.fullName}.</p><p><a href="${link}">Verify your email</a></p>`);
-    res.status(201).json({ message: "Account created. Please check your email to verify your account.", user: { id: user.id, fullName: user.fullName, email: user.email, role: user.role } });
+    const emailSent = await sendMail(user.email, "Verify your SKILLNEX account", `<p>Welcome to SKILLNEX, ${user.fullName}.</p><p><a href="${link}">Verify your email</a></p>`);
+    res.status(201).json({ message: emailSent ? "Account created. Please check your email to verify your account." : "Account created. SMTP is not configured; use the development verification link below.", ...(!emailSent && process.env.NODE_ENV !== "production" ? { developmentVerificationLink: link } : {}), user: { id: user.id, fullName: user.fullName, email: user.email, role: user.role } });
   } catch (e) {
     console.error(e);
     res.status(500).json({ message: "Could not create account." });
@@ -46,7 +49,7 @@ router.post("/verify-email", async (req, res) => {
   res.json({ message: "Email verified. You can now sign in." });
 });
 
-router.post("/login", async (req, res) => {
+router.post("/login", loginLimiter, async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const password = String(req.body.password || "");
   const user = await prisma.user.findUnique({ where: { email } });
@@ -60,7 +63,20 @@ router.post("/login", async (req, res) => {
   res.json({ token, user: { id: user.id, fullName: user.fullName, email: user.email, role: user.role, avatarUrl: user.avatarUrl } });
 });
 
-router.post("/forgot-password", async (req, res) => {
+router.post("/change-password", authenticate, recoveryLimiter, async (req: AuthRequest, res) => {
+  const currentPassword = String(req.body.currentPassword || "");
+  const newPassword = String(req.body.newPassword || "");
+  if (newPassword.length < 8) return res.status(400).json({ message: "New password must contain at least 8 characters." });
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+  if (!user) return res.status(404).json({ message: "Account not found." });
+  if (!user.passwordHash) return res.status(409).json({ message: "This account uses Google sign-in. Password changes must be completed through the linked provider." });
+  if (!currentPassword || !(await bcrypt.compare(currentPassword, user.passwordHash))) return res.status(400).json({ message: "Current password is incorrect." });
+  if (await bcrypt.compare(newPassword, user.passwordHash)) return res.status(400).json({ message: "Choose a password different from your current password." });
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(newPassword, 12), passwordResetToken: null, passwordResetExpires: null } });
+  res.json({ message: "Password changed successfully." });
+});
+
+router.post("/forgot-password", recoveryLimiter, async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const user = await prisma.user.findUnique({ where: { email } });
   const generic = "If an account exists for this email, password reset instructions have been sent.";
@@ -72,7 +88,7 @@ router.post("/forgot-password", async (req, res) => {
   res.json({ message: generic, ...(!sent && process.env.NODE_ENV !== "production" ? { developmentResetLink: link } : {}) });
 });
 
-router.post("/reset-password", async (req, res) => {
+router.post("/reset-password", recoveryLimiter, async (req, res) => {
   const { token, password } = req.body;
   if (!token || !password || String(password).length < 8)
     return res.status(400).json({ message: "A valid reset token and password of at least 8 characters are required." });
@@ -120,7 +136,7 @@ router.get("/:provider/callback", async (req, res) => {
     const email = String(profile.email || "").trim().toLowerCase();
     if (!email) return fail("The provider did not return an email address. Please use email registration.");
     let user = await prisma.user.findUnique({ where:{email} });
-    if (!user) user = await prisma.user.create({ data:{ fullName:profile.name || profile.given_name || email.split("@")[0], email, passwordHash:null, role:state.role, emailVerified:true, authProvider:provider, providerId:String(profile.sub || profile.id || ""), avatarUrl:profile.picture || profile.picture?.data?.url || null } });
+    if (!user) user = await prisma.user.create({ data:{ fullName:profile.name || profile.given_name || email.split("@")[0], email, passwordHash:null, role:state.role, emailVerified:true, authProvider:provider, providerId:String(profile.sub || profile.id || ""), avatarUrl:(typeof profile.picture === "string" ? profile.picture : profile.picture?.data?.url) || null } });
     if (user.status !== "ACTIVE") return fail("This account is not active.");
     await prisma.user.update({where:{id:user.id},data:{lastLoginAt:new Date(),emailVerified:true,authProvider:user.authProvider || provider,providerId:user.providerId || String(profile.sub || profile.id || "")}});
     const token = signToken({id:user.id,role:user.role,email:user.email});

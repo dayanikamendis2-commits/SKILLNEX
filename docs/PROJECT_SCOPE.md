@@ -25,19 +25,21 @@
 - Role-specific dashboard content and quick-access workspaces for Student, Job Seeker, Employer, Mentor and Administrator.
 - Employer recruitment overview metrics and owned job-post status management (Draft, Published, Paused, Closed).
 - Module workspace pages with create, edit, search and delete interactions.
-- Browser-local persistence for module records and preferences.
+- PostgreSQL-backed, per-account CRUD persistence for career workspace records through authenticated APIs.
+- Backend role/module/action permission overrides managed from the administrator permission matrix.
+- Audit entries for workspace create/update/delete and permission changes.
+- Development verification-link support when SMTP is not configured.
 - Database-backed administrator user management using the existing API.
 - Existing roles: ADMIN, STUDENT, JOB_SEEKER, EMPLOYER and MENTOR.
 - Roles & Permissions overview.
 - Settings sections for profile draft, appearance, notifications, security, privacy and language/region.
 
 ## Not yet implemented as production services
-- Persisting each career module's records to PostgreSQL (module records are browser-local).
 - Python/FastAPI AI inference and external AI provider integration.
 - CV file parsing, ATS analysis and PDF generation.
 - Real job-board integration, employer verification and full application workflow.
 - Mentor booking, calendar synchronization and real-time community messaging.
-- Server-enforced granular permissions for every role and module.
+- Specialized domain workflows for every career module; current workspace module records are persisted CRUD records with role checks, not yet full domain-specific implementations.
 - Digital credential issuer verification, QR code services and secure document storage.
 - Audit-log administration UI, platform-wide moderation and advanced analytics.
 - React Native mobile application, Socket.IO services, Docker and Swagger/OpenAPI deployment setup.
@@ -58,6 +60,19 @@ The platform includes a database-backed recruitment workflow: employer job posts
 
 ## Functional boundaries
 - Job vacancy status changes are persisted through the authenticated API and are restricted to the owning employer (administrator accounts can manage only vacancies they own).
-- Career, learning, mentor, community and portfolio record pages still use browser-local storage. They are not multi-user database workflows.
+- Career, learning, mentor, community and portfolio records are persisted to PostgreSQL and scoped to the signed-in account. Their pages currently provide generic record CRUD rather than complete specialized workflows.
 - Mentor appointment booking, mentor availability calendar, employer verification, job moderation, audit-log UI, granular permission editor, notifications delivery, real AI inference and CV PDF generation are not yet production-connected.
 - AI/ATS keyword comparison remains a transparent keyword-based helper, not an AI hiring decision.
+
+
+## Security and persistence extension
+- Added `WorkspaceRecord` and `RolePermission` Prisma models.
+- Added authenticated `/api/workspace/:module` CRUD endpoints with a module allow-list, per-user ownership scoping, role checks and audit logging.
+- Added administrator-only `/api/permissions` read/update endpoints and a database-backed permission matrix UI.
+- Administrator role access cannot be disabled through the permission editor.
+- CORS uses an explicit comma-separated allow-list; production startup rejects a missing/short JWT secret.
+- Google OAuth remains credential-dependent; it creates an account on first successful provider sign-in and signs in existing matching-email accounts.
+- SMTP is optional in local development; registration now exposes a development verification link when SMTP delivery is not configured.
+
+## Remaining proposal work
+The supplied proposal also specifies a separate Python/FastAPI AI service, React Native/Expo applications, Socket.IO, Docker, Swagger/OpenAPI, secure object storage, AI-generated career recommendations, CV file parsing and PDF export, mentor appointment scheduling, real-time community features, credential issuer verification, localization, account export/deletion, full audit-log administration, and production deployment. Those are not represented as completed live services in this ZIP. Google sign-in also requires the project owner's OAuth client credentials.
