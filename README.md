@@ -195,6 +195,28 @@ This ZIP is a substantially upgraded full-stack development build, not a claim t
 ## Existing data and feature preservation
 The previous browser-local records for each module are retained in local storage. On the first visit to that module after signing in, if the matching PostgreSQL workspace is empty, the application attempts to import those records into the signed-in account. The original browser copy is not deleted. Recruitment records continue to use the existing PostgreSQL job/application tables and routes.
 
-## Role-based UI upgrade
+## CV & Portfolio Studio (free, no AI dependency)
 
-See `docs/ROLE_BASED_UI_UPGRADE.md` for the feature-focused page layouts, password-change flow, preserved functionality, integration limitations, and testing instructions.
+The CV Studio now saves a structured CV profile in the authenticated user's `cv-studio` workspace records. Users can edit their contact details, summary, education, experience, skills and certifications, preview the document, and use the browser print dialog to save it as PDF.
+
+The Portfolio Builder stores a structured profile in the `PublicPortfolio` table. A user can save a draft or publish it and share `/portfolio/<slug>`. Public visitors can read only published portfolios; editing and publishing require the user's authenticated session. Portfolio data is user-owned and is deleted when the account is deleted. No AI API key or paid generation service is required for these features.
+
+### Apply the portfolio database change
+
+From the project root, run:
+
+```bash
+cd backend
+npx prisma generate
+npx prisma migrate deploy
+```
+
+For a local development database where you do not use migrations yet, `npx prisma db push` also applies the updated Prisma schema. Do not run both approaches against a production database without following your normal migration process.
+
+The frontend must be deployed with SPA fallback enabled so direct visits to `/portfolio/<slug>` are served by `index.html`. Set `VITE_API_URL` to the deployed API base URL (including `/api`) and configure the backend `CLIENT_URL` to the frontend origin. Public portfolio links use the current frontend origin, so a production custom domain is reflected automatically.
+
+## 02 December 2026 upgrade
+
+See [`docs/UPGRADE_20261202.md`](docs/UPGRADE_20261202.md) for the recruitment details/application workflow, upload validation, profile synchronization, career-studio improvements and safe database update steps.
+
+After extracting this ZIP, back up your existing database, then from `backend` run `npx prisma db push` followed by `npx prisma generate`. Do not run `prisma migrate reset`.

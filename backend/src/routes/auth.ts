@@ -63,19 +63,6 @@ router.post("/login", loginLimiter, async (req, res) => {
   res.json({ token, user: { id: user.id, fullName: user.fullName, email: user.email, role: user.role, avatarUrl: user.avatarUrl } });
 });
 
-router.post("/change-password", authenticate, recoveryLimiter, async (req: AuthRequest, res) => {
-  const currentPassword = String(req.body.currentPassword || "");
-  const newPassword = String(req.body.newPassword || "");
-  if (newPassword.length < 8) return res.status(400).json({ message: "New password must contain at least 8 characters." });
-  const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
-  if (!user) return res.status(404).json({ message: "Account not found." });
-  if (!user.passwordHash) return res.status(409).json({ message: "This account uses Google sign-in. Password changes must be completed through the linked provider." });
-  if (!currentPassword || !(await bcrypt.compare(currentPassword, user.passwordHash))) return res.status(400).json({ message: "Current password is incorrect." });
-  if (await bcrypt.compare(newPassword, user.passwordHash)) return res.status(400).json({ message: "Choose a password different from your current password." });
-  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(newPassword, 12), passwordResetToken: null, passwordResetExpires: null } });
-  res.json({ message: "Password changed successfully." });
-});
-
 router.post("/forgot-password", recoveryLimiter, async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const user = await prisma.user.findUnique({ where: { email } });
@@ -98,8 +85,18 @@ router.post("/reset-password", recoveryLimiter, async (req, res) => {
   res.json({ message: "Password updated successfully. Please sign in." });
 });
 
+router.patch("/profile", authenticate, async (req: AuthRequest, res) => {
+  const fullName = String(req.body.fullName || "").trim();
+  if (!fullName) return res.status(400).json({ message: "Full name is required." });
+  const headline = typeof req.body.headline === "string" ? req.body.headline.trim().slice(0, 160) : null;
+  const location = typeof req.body.location === "string" ? req.body.location.trim().slice(0, 160) : null;
+  const bio = typeof req.body.bio === "string" ? req.body.bio.trim().slice(0, 2000) : null;
+  const user = await prisma.user.update({ where: { id: req.user!.id }, data: { fullName, headline, location, bio }, select: { id: true, fullName: true, email: true, role: true, headline: true, location: true, bio: true } });
+  res.json({ user, message: "Profile updated successfully." });
+});
+
 router.get("/me", authenticate, async (req: AuthRequest, res) => {
-  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, fullName: true, email: true, role: true, status: true, avatarUrl: true, headline: true, location: true, emailVerified: true } });
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, fullName: true, email: true, role: true, status: true, avatarUrl: true, headline: true, location: true, bio: true, emailVerified: true } });
   if (!user) return res.status(404).json({ message: "User not found." });
   res.json({ user });
 });

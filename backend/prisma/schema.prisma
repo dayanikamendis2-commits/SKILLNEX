@@ -48,6 +48,7 @@ model User {
   interviewsAsEmployer  Interview[] @relation("EmployerInterviews")
   jobAlerts         JobAlert[]
   workspaceRecords  WorkspaceRecord[]
+  publicPortfolio   PublicPortfolio?
   @@index([role, status])
   @@index([createdAt])
 }
@@ -94,6 +95,12 @@ model Job {
   description     String
   responsibilities String?
   requirements    String?
+  attachments     Json?
+  resourceLinks   Json?
+  whatsappUrl     String?
+  facebookUrl     String?
+  websiteUrl      String?
+  linkedinUrl     String?
   skills          String[]
   applicationDeadline DateTime?
   status          JobStatus @default(DRAFT)
@@ -112,6 +119,9 @@ model JobApplication {
   applicantId String
   coverLetter String?
   cvUrl       String?
+  portfolioUrl String?
+  attachments Json?
+  profileSnapshot Json?
   status      ApplicationStatus @default(SUBMITTED)
   matchScore  Int?
   appliedAt   DateTime @default(now())
@@ -182,4 +192,17 @@ model RolePermission {
   updatedAt DateTime @updatedAt
   @@unique([role, module, action])
   @@index([role, module])
+}
+
+
+model PublicPortfolio {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  slug      String   @unique
+  data      Json
+  published Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([published, updatedAt])
 }

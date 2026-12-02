@@ -7,6 +7,33 @@ router.use(authenticate);
 const seekerRoles = ["STUDENT", "JOB_SEEKER"];
 const employerRoles = ["EMPLOYER", "ADMIN"];
 
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const allowedUploadTypes = new Set(["application/pdf", "image/png", "image/jpeg", "application/zip", "application/x-zip-compressed"]);
+function validateUploads(value: unknown): string | null {
+  if (value == null) return null;
+  if (!Array.isArray(value)) return "Uploads must be provided as a file list.";
+  if (value.length > 3) return "You can attach up to 3 files per upload.";
+  for (const file of value) {
+    if (!file || typeof file.name !== "string" || typeof file.data !== "string" || typeof file.type !== "string") return "An uploaded file is invalid.";
+    if (!allowedUploadTypes.has(file.type)) return "Only PDF, PNG, JPEG and ZIP files are allowed.";
+    const match = file.data.match(/^data:[^;]+;base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) return `The file ${file.name} is not a valid upload.`;
+    const raw = Buffer.from(match[1], "base64");
+    if (raw.length > MAX_UPLOAD_BYTES) return `${file.name} exceeds the 5 MB file limit.`;
+    const signature = raw.subarray(0, 8).toString("hex").toLowerCase();
+    const validSignature = file.type === "application/pdf" ? raw.subarray(0, 5).toString() === "%PDF-"
+      : file.type === "image/png" ? signature === "89504e470d0a1a0a"
+      : file.type === "image/jpeg" ? signature.startsWith("ffd8ff")
+      : signature.startsWith("504b0304") || signature.startsWith("504b0506") || signature.startsWith("504b0708");
+    if (!validSignature) return `${file.name} content does not match its selected file type.`;
+  }
+  return null;
+}
+function safeUrl(value: unknown): string | null {
+  if (!value || typeof value !== "string") return null;
+  try { const url = new URL(value); return ["http:", "https:"].includes(url.protocol) ? url.toString() : null; } catch { return null; }
+}
+
 router.get("/", async (req: AuthRequest, res) => {
   const q = String(req.query.q || "").trim();
   const location = String(req.query.location || "").trim();
@@ -16,21 +43,42 @@ router.get("/", async (req: AuthRequest, res) => {
   const jobs = await prisma.job.findMany({ where: { status: "PUBLISHED", ...(q ? { OR: [{ title: { contains: q, mode: "insensitive" as const } }, { companyName: { contains: q, mode: "insensitive" as const } }, { skills: { hasSome: [q] } }] } : {}), ...(location ? { location: { contains: location, mode: "insensitive" as const } } : {}), ...(mode ? { workMode: mode } : {}), ...(type ? { employmentType: type } : {}) }, include: { employer: { select: { fullName: true, avatarUrl: true } }, _count: { select: { applications: true } } }, orderBy: { createdAt: "desc" } });
   const saved = await prisma.savedJob.findMany({ where: { userId: req.user!.id }, select: { jobId: true } });
   const savedIds = new Set(saved.map(x => x.jobId));
-  res.json({ jobs: jobs.map(j => ({ ...j, saved: savedIds.has(j.id), matchScore: skills.length ? Math.round(skills.filter(s => j.skills.some(k => k.toLowerCase() === s)).length / skills.length * 100) : null })) });
+  res.json({ jobs: jobs.map(j => { const { attachments, ...summary } = j; return { ...summary, saved: savedIds.has(j.id), matchScore: skills.length ? Math.round(skills.filter(s => j.skills.some(k => k.toLowerCase() === s)).length / skills.length * 100) : null }; }) });
 });
 
 router.post("/", async (req: AuthRequest, res) => {
   if (!employerRoles.includes(req.user!.role)) return res.status(403).json({ message: "Only employer accounts can publish jobs." });
   const b = req.body;
   if (!b.title?.trim() || !b.companyName?.trim() || !b.description?.trim()) return res.status(400).json({ message: "Job title, company and description are required." });
-  const job = await prisma.job.create({ data: { employerId: req.user!.id, title: String(b.title).trim(), companyName: String(b.companyName).trim(), location: b.location || null, workMode: b.workMode || "On-site", employmentType: b.employmentType || "Full-time", salaryMin: b.salaryMin ? Number(b.salaryMin) : null, salaryMax: b.salaryMax ? Number(b.salaryMax) : null, currency: b.currency || "LKR", description: String(b.description), responsibilities: b.responsibilities || null, requirements: b.requirements || null, skills: Array.isArray(b.skills) ? b.skills.map(String).slice(0, 40) : [], applicationDeadline: b.applicationDeadline ? new Date(b.applicationDeadline) : null, status: b.publish ? "PUBLISHED" : "DRAFT" } });
+  const uploadError = validateUploads(b.attachments); if (uploadError) return res.status(400).json({ message: uploadError });
+  for (const key of ["facebookUrl", "websiteUrl", "linkedinUrl", "whatsappUrl"]) if (b[key] && !safeUrl(b[key])) return res.status(400).json({ message: `Enter a valid https:// link for ${key}.` });
+  const resourceLinks = Array.isArray(b.resourceLinks) ? b.resourceLinks.slice(0, 10).map((item: any) => ({ label: String(item.label || "Advertisement link").slice(0, 80), url: safeUrl(item.url) })).filter((item: any) => item.url) : [];
+  if (Array.isArray(b.resourceLinks) && resourceLinks.length !== b.resourceLinks.length) return res.status(400).json({ message: "Every advertisement resource link must be a valid http or https URL." });
+  const job = await prisma.job.create({ data: { employerId: req.user!.id, title: String(b.title).trim(), companyName: String(b.companyName).trim(), location: b.location || null, workMode: b.workMode || "On-site", employmentType: b.employmentType || "Full-time", salaryMin: b.salaryMin ? Number(b.salaryMin) : null, salaryMax: b.salaryMax ? Number(b.salaryMax) : null, currency: b.currency || "LKR", description: String(b.description), responsibilities: b.responsibilities || null, requirements: b.requirements || null, attachments: b.attachments || undefined, resourceLinks: resourceLinks.length ? resourceLinks : undefined, whatsappUrl: safeUrl(b.whatsappUrl), facebookUrl: safeUrl(b.facebookUrl), websiteUrl: safeUrl(b.websiteUrl), linkedinUrl: safeUrl(b.linkedinUrl), skills: Array.isArray(b.skills) ? b.skills.map(String).slice(0, 40) : [], applicationDeadline: b.applicationDeadline ? new Date(b.applicationDeadline) : null, status: b.publish ? "PUBLISHED" : "DRAFT" } });
   res.status(201).json({ job });
 });
 
 router.get("/mine", async (req: AuthRequest, res) => {
   if (!employerRoles.includes(req.user!.role)) return res.status(403).json({ message: "Employer access required." });
   const jobs = await prisma.job.findMany({ where: { employerId: req.user!.id }, include: { _count: { select: { applications: true } } }, orderBy: { createdAt: "desc" } });
-  res.json({ jobs });
+  res.json({ jobs: jobs.map(j => { const { attachments, ...summary } = j; return summary; }) });
+});
+
+router.get("/application-profile", async (req: AuthRequest, res) => {
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, fullName: true, email: true, headline: true, location: true, bio: true, avatarUrl: true } });
+  const cv = await prisma.workspaceRecord.findFirst({ where: { userId: req.user!.id, module: "cv-studio", data: { path: ["kind"], equals: "cv-profile" } }, orderBy: { updatedAt: "desc" } });
+  const profile = (cv?.data as any)?.profile || {};
+  const portfolio = await prisma.publicPortfolio.findUnique({ where: { userId: req.user!.id }, select: { slug: true, published: true } });
+  res.json({ user, profile, portfolio });
+});
+
+router.get("/alerts", async (req: AuthRequest, res) => { const alerts = await prisma.jobAlert.findMany({ where:{userId:req.user!.id}, orderBy:{createdAt:"desc"} }); res.json({alerts}); });
+
+router.get("/:id", async (req: AuthRequest, res) => {
+  const job = await prisma.job.findUnique({ where: { id: req.params.id }, include: { employer: { select: { fullName: true, headline: true, avatarUrl: true } }, _count: { select: { applications: true } } } });
+  if (!job || (job.status !== "PUBLISHED" && job.employerId !== req.user!.id && req.user!.role !== "ADMIN")) return res.status(404).json({ message: "Job advertisement not found." });
+  const existing = await prisma.jobApplication.findUnique({ where: { jobId_applicantId: { jobId: job.id, applicantId: req.user!.id } }, select: { id: true, status: true } });
+  res.json({ job, application: existing });
 });
 
 router.patch("/:id/status", async (req: AuthRequest, res) => {
@@ -44,12 +92,12 @@ router.patch("/:id/status", async (req: AuthRequest, res) => {
 });
 
 router.get("/applications/mine", async (req: AuthRequest, res) => {
-  const applications = await prisma.jobApplication.findMany({ where: { applicantId: req.user!.id }, include: { job: { include: { employer: { select: { fullName: true } } } } }, orderBy: { appliedAt: "desc" } });
+  const applications = await prisma.jobApplication.findMany({ where: { applicantId: req.user!.id }, include: { job: { select: { id: true, title: true, companyName: true, location: true, workMode: true, employmentType: true, applicationDeadline: true, status: true, employer: { select: { fullName: true } } } } }, orderBy: { appliedAt: "desc" } });
   res.json({ applications });
 });
 router.get("/applications/inbox", async (req: AuthRequest, res) => {
   if (!employerRoles.includes(req.user!.role)) return res.status(403).json({ message: "Employer access required." });
-  const applications = await prisma.jobApplication.findMany({ where: { job: { employerId: req.user!.id } }, include: { applicant: { select: { id: true, fullName: true, email: true, headline: true, location: true } }, job: true }, orderBy: { appliedAt: "desc" } });
+  const applications = await prisma.jobApplication.findMany({ where: { job: { employerId: req.user!.id } }, include: { applicant: { select: { id: true, fullName: true, email: true, headline: true, location: true } }, job: { select: { id: true, title: true, companyName: true, location: true, workMode: true, employmentType: true } } }, orderBy: { appliedAt: "desc" } });
   res.json({ applications });
 });
 router.post("/:id/apply", async (req: AuthRequest, res) => {
@@ -57,7 +105,11 @@ router.post("/:id/apply", async (req: AuthRequest, res) => {
   const job = await prisma.job.findUnique({ where: { id: req.params.id } });
   if (!job || job.status !== "PUBLISHED") return res.status(404).json({ message: "This job is no longer available." });
   if (job.applicationDeadline && job.applicationDeadline < new Date()) return res.status(400).json({ message: "The application deadline has passed." });
-  try { const application = await prisma.jobApplication.create({ data: { jobId: job.id, applicantId: req.user!.id, coverLetter: req.body.coverLetter || null, cvUrl: req.body.cvUrl || null } }); res.status(201).json({ application }); }
+  const uploadError = validateUploads(req.body.attachments); if (uploadError) return res.status(400).json({ message: uploadError });
+  const cvUrl = safeUrl(req.body.cvUrl); const portfolioUrl = safeUrl(req.body.portfolioUrl);
+  if (req.body.cvUrl && !cvUrl) return res.status(400).json({ message: "CV link must be a valid http or https URL." });
+  if (req.body.portfolioUrl && !portfolioUrl) return res.status(400).json({ message: "Portfolio link must be a valid http or https URL." });
+  try { const application = await prisma.jobApplication.create({ data: { jobId: job.id, applicantId: req.user!.id, coverLetter: req.body.coverLetter || null, cvUrl, portfolioUrl, attachments: req.body.attachments || undefined, profileSnapshot: req.body.profileSnapshot || undefined } }); res.status(201).json({ application }); }
   catch { res.status(409).json({ message: "You have already applied for this job." }); }
 });
 router.post("/:id/save", async (req: AuthRequest, res) => {
@@ -65,7 +117,7 @@ router.post("/:id/save", async (req: AuthRequest, res) => {
   if (existing) { await prisma.savedJob.delete({ where: { id: existing.id } }); return res.json({ saved: false }); }
   await prisma.savedJob.create({ data: { userId: req.user!.id, jobId: req.params.id } }); res.json({ saved: true });
 });
-router.get("/saved/list", async (req: AuthRequest, res) => { const saved = await prisma.savedJob.findMany({ where: { userId: req.user!.id }, include: { job: true }, orderBy: { createdAt: "desc" } }); res.json({ jobs: saved.map(s => s.job) }); });
+router.get("/saved/list", async (req: AuthRequest, res) => { const saved = await prisma.savedJob.findMany({ where: { userId: req.user!.id }, include: { job: true }, orderBy: { createdAt: "desc" } }); res.json({ jobs: saved.map(s => { const { attachments, ...summary } = s.job; return summary; }) }); });
 router.patch("/applications/:id/status", async (req: AuthRequest, res) => {
   if (!employerRoles.includes(req.user!.role)) return res.status(403).json({ message: "Employer access required." });
   const allowed = ["UNDER_REVIEW", "SHORTLISTED", "INTERVIEW", "REJECTED", "OFFER"];
@@ -83,7 +135,6 @@ router.post("/applications/:id/interviews", async (req: AuthRequest, res) => {
   await prisma.jobApplication.update({ where: { id: app.id }, data: { status: "INTERVIEW" } }); res.status(201).json({ interview });
 });
 
-router.get("/alerts", async (req: AuthRequest, res) => { const alerts = await prisma.jobAlert.findMany({ where:{userId:req.user!.id}, orderBy:{createdAt:"desc"} }); res.json({alerts}); });
 router.post("/alerts", async (req: AuthRequest, res) => { const alert = await prisma.jobAlert.create({ data:{userId:req.user!.id,keywords:req.body.keywords||null,location:req.body.location||null,workMode:req.body.workMode||null} }); res.status(201).json({alert}); });
 router.get("/interviews/mine", async (req: AuthRequest, res) => { const interviews = await prisma.interview.findMany({ where:{ OR:[{candidateId:req.user!.id},{employerId:req.user!.id}] }, include:{ application:{include:{job:true,applicant:{select:{fullName:true,email:true}}}} }, orderBy:{scheduledAt:"asc"} }); res.json({interviews}); });
 
