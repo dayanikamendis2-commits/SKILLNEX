@@ -3,7 +3,6 @@ CREATE TYPE "UserRole" AS ENUM ('ADMIN', 'STUDENT', 'JOB_SEEKER', 'EMPLOYER', 'M
 
 -- CreateEnum
 CREATE TYPE "AccountStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'SUSPENDED');
-
 -- CreateTable
 CREATE TABLE "User" (
     "id" TEXT NOT NULL,
@@ -23,7 +22,6 @@ CREATE TABLE "User" (
     "passwordResetExpires" TIMESTAMP(3),
     "verificationToken" TEXT,
     "lastLoginAt" TIMESTAMP(3),
-
     CONSTRAINT "User_pkey" PRIMARY KEY ("id")
 );
 
@@ -44,7 +42,6 @@ CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
 
 -- CreateIndex
 CREATE INDEX "User_role_status_idx" ON "User"("role", "status");
-
 -- CreateIndex
 CREATE INDEX "User_createdAt_idx" ON "User"("createdAt");
 

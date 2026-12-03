@@ -26,7 +26,7 @@ copy .env.example .env
 Edit `backend/.env` locally. Set your own PostgreSQL password and a long random JWT secret. Example:
 
 ```env
-DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/skillnex?schema=public"
+DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5433/skillnex_bw?schema=public"
 JWT_SECRET="replace-with-a-long-random-secret"
 PORT=5000
 CLIENT_URL="http://localhost:5173"
@@ -220,3 +220,6 @@ The frontend must be deployed with SPA fallback enabled so direct visits to `/po
 See [`docs/UPGRADE_20261202.md`](docs/UPGRADE_20261202.md) for the recruitment details/application workflow, upload validation, profile synchronization, career-studio improvements and safe database update steps.
 
 After extracting this ZIP, back up your existing database, then from `backend` run `npx prisma db push` followed by `npx prisma generate`. Do not run `prisma migrate reset`.
+
+## Existing-page UI improvements
+The latest UI refinement keeps the existing pages and adds a more consistent responsive workspace design. Dashboard activity snapshots read available workspace records from the authenticated API. Existing record workspaces now provide case-insensitive search, status filters, date sorting, and list/card views. Job discovery includes location, work-mode, employment-type and sorting filters. CV Studio supports named saved CV versions, and Portfolio Builder exposes the available professional layout templates. See `docs/UI_PAGE_IMPROVEMENTS.md` for the scope and remaining integration boundaries.
