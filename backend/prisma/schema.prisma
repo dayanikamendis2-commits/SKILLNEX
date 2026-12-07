@@ -86,6 +86,12 @@ model Job {
   employerId      String
   title           String
   companyName     String
+  category        String?
+  experienceLevel String?
+  educationLevel  String?
+  vacancyCount    Int @default(1)
+  internshipDuration String?
+  allowance       Int?
   location        String?
   workMode        String @default("On-site")
   employmentType  String @default("Full-time")

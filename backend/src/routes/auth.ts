@@ -85,6 +85,21 @@ router.post("/reset-password", recoveryLimiter, async (req, res) => {
   res.json({ message: "Password updated successfully. Please sign in." });
 });
 
+
+router.post("/change-password", authenticate, recoveryLimiter, async (req: AuthRequest, res) => {
+  const { currentPassword, newPassword, confirmPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 8) return res.status(400).json({ message: "New password must contain at least 8 characters." });
+  if (String(newPassword) !== String(confirmPassword || "")) return res.status(400).json({ message: "New password and confirmation do not match." });
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+  if (!user) return res.status(404).json({ message: "Account not found." });
+  if (!user.passwordHash) return res.status(409).json({ code: "OAUTH_PASSWORD_SETUP_REQUIRED", message: "This account uses Google or Facebook sign-in. Use the secure password setup email flow instead." });
+  if (!currentPassword || !(await bcrypt.compare(String(currentPassword), user.passwordHash))) return res.status(401).json({ message: "Current password is incorrect." });
+  if (await bcrypt.compare(String(newPassword), user.passwordHash)) return res.status(400).json({ message: "Choose a new password that is different from your current password." });
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(String(newPassword), 12), passwordResetToken: null, passwordResetExpires: null } });
+  await prisma.auditLog.create({ data: { actorId: user.id, action: "PASSWORD_CHANGED", targetId: user.id } });
+  res.json({ message: "Password updated successfully." });
+});
+
 router.patch("/profile", authenticate, async (req: AuthRequest, res) => {
   const fullName = String(req.body.fullName || "").trim();
   if (!fullName) return res.status(400).json({ message: "Full name is required." });
@@ -96,9 +111,10 @@ router.patch("/profile", authenticate, async (req: AuthRequest, res) => {
 });
 
 router.get("/me", authenticate, async (req: AuthRequest, res) => {
-  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, fullName: true, email: true, role: true, status: true, avatarUrl: true, headline: true, location: true, bio: true, emailVerified: true } });
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, fullName: true, email: true, role: true, status: true, avatarUrl: true, headline: true, location: true, bio: true, emailVerified: true, passwordHash: true } });
   if (!user) return res.status(404).json({ message: "User not found." });
-  res.json({ user });
+  const { passwordHash, ...safeUser } = user;
+  res.json({ user: safeUser, hasPassword: Boolean(passwordHash) });
 });
 
 // OAuth 2.0: credentials are configured by the project owner in backend/.env.

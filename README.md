@@ -39,7 +39,8 @@ If PostgreSQL is running on another port, use that port in `DATABASE_URL`. Do no
 ```powershell
 npm install
 npx prisma generate
-npx prisma db push
+npx prisma migrate status
+npx prisma migrate deploy
 npm run seed
 npm run dev
 ```
@@ -68,7 +69,8 @@ Open `http://localhost:5173`.
 - Centered, responsive login, registration, forgot-password and reset-password pages
 - Remember Me
 - JWT authentication and bcrypt password hashing
-- Email verification and password recovery flows (SMTP required for delivery)
+- Email verification and logged-out password recovery flows (SMTP required for delivery)
+- Settings → Security in-session password change with current-password verification; OAuth-only accounts request a secure email password-setup link
 - Administrator user management: create, edit, assign existing roles, activate/deactivate accounts
 - Existing roles: Administrator, Student, Job Seeker, Employer and Mentor
 - Roles & Permissions overview
@@ -91,30 +93,32 @@ Open `http://localhost:5173`.
 - Employer & Recruitment Management
 - Administration foundations and Career Analytics
 
-Each workspace module currently supports creating, editing, searching and deleting local workspace records. These module records are stored in the browser's local storage on the current device. They are not yet synchronized to PostgreSQL or shared between users.
+Core career modules and the role-specific workspaces use authenticated PostgreSQL-backed workspace records. Each signed-in user can create, edit, search and delete their own records. Recruitment jobs, applications, saved jobs, alerts and interviews use dedicated Prisma models and API workflows. Role-specific workspace records are private to the owning account; they are not a substitute for a full multi-user moderation or scheduling workflow.
 
 ### Settings
 - Profile draft fields
 - Monochrome appearance preferences, compact layout and contrast preferences
 - Notification preferences
+- Current password, new password and confirmation form in Settings → Security
 - Security and session guidance
 - Privacy and profile visibility preferences
 - Language, time zone and date format preferences
 
-Settings preferences are stored locally in the current browser. Profile update API, account export/deletion and server-side preference synchronization still need backend implementation.
+Profile fields are saved through the authenticated profile API. Appearance and some preference toggles remain browser-local. Account export/deletion and server-side preference synchronization still need backend implementation.
 
 ## Important implementation notes
-This ZIP is an expanded, runnable MVP foundation—not a production-complete delivery of every proposal capability. The supplied proposal specifies a separate Python/FastAPI AI service, mobile app, real-time communication, file/object storage, job/recruitment workflows, mentor scheduling, credential verification and platform-wide moderation. These integrations are not included as live services in this build.
+This ZIP is an expanded web-platform upgrade, not a production-complete delivery of every proposal capability. The supplied proposal specifies a separate Python/FastAPI AI service, React Native mobile app, real-time communication, secure object storage, full mentor booking, credential verification and platform-wide moderation. Those external services and workflows are not included as live integrations in this build.
 
 AI-related pages provide input and record-management workspaces. They clearly indicate that live AI analysis, scoring and generation require a configured AI service and provider credentials; no simulated AI results are presented as real analysis.
 
-The user-management API is database-backed. Other proposal module records and browser settings are currently local to each browser. Before production, implement backend APIs and database models for those modules, add fine-grained permission enforcement, configure SMTP and AI services, add secure file storage, tests, audit coverage and deployment secrets.
+The user-management, workspace, job, application, saved-job, interview, job-alert and portfolio APIs are database-backed. Some newly added role-specific pages are account-scoped record workspaces rather than complete cross-user business workflows. Before production, complete dedicated company verification, moderation, mentor booking, notification delivery, credential verification and analytics services; configure SMTP and AI providers; move uploaded base64 documents to secure object storage; add automated tests, stronger audit coverage and deployment secrets.
 
 ## Existing API
 - `POST /api/auth/register`
 - `POST /api/auth/login`
 - `POST /api/auth/forgot-password`
 - `POST /api/auth/reset-password`
+- `POST /api/auth/change-password` (authenticated)
 - `POST /api/auth/verify-email`
 - `GET /api/auth/me`
 - `GET /api/users` (Admin)
@@ -122,14 +126,18 @@ The user-management API is database-backed. Other proposal module records and br
 - `PATCH /api/users/:id` (Admin)
 - `DELETE /api/users/:id` (Admin; soft deactivates)
 - `GET /api/dashboard/summary`
+- `GET/POST /api/workspace/:module`
+- `PUT/DELETE /api/workspace/:module/:id`
+- `GET/POST /api/jobs` and job/application workflow routes
+- `GET/PUT /api/portfolio/me` and `GET /api/portfolio/public/:slug`
 - `GET /api/health`
 
 ## Security
 Never upload `.env` files, database passwords, SMTP credentials or JWT secrets to GitHub. Replace the seeded administrator password before using the app beyond local development.
 
 ## Recruitment Hub (added in this build)
-- Employer job creation with draft/publish status, salary range, work mode, employment type, skills and closing date.
-- Job discovery, keyword search, saved jobs and application submission for Student / Job Seeker accounts.
+- Employer job creation and editing with draft/publish status, category, salary range, work mode, employment type, experience, education, vacancy count, internship duration / allowance, skills and closing date.
+- Job discovery, partial case-insensitive keyword search, location / work mode / employment / salary / experience / education filters, saved jobs and application submission for Student / Job Seeker accounts.
 - Candidate application tracking and employer applicant inbox with status updates.
 - Interview scheduling and interview list.
 - Job-alert search preferences (notification delivery requires a notification worker and configured SMTP provider).
@@ -137,14 +145,22 @@ Never upload `.env` files, database passwords, SMTP credentials or JWT secrets t
 - Recruitment records are stored in PostgreSQL through Prisma, not browser localStorage.
 
 ### Database update
-The Prisma schema now includes jobs, applications, saved jobs, interviews, job-alert preferences and OAuth provider identity fields. Back up your database first, then from `backend` run:
+The Prisma schema includes jobs, applications, saved jobs, interviews, job-alert preferences, OAuth provider identity fields and the additional job advertisement fields. This ZIP includes the additive migration `20261207000000_job_post_details`. Back up your database first, then from `backend` run:
 
 ```powershell
-npx prisma migrate dev --name recruitment_and_social_auth
+npx prisma migrate status
+npx prisma migrate deploy
 npx prisma generate
 ```
 
-Do not run `prisma migrate reset` against a database containing records.
+If `migrate status` reports a failed or divergent migration, stop and resolve the migration history before applying updates. Do not run `prisma migrate reset` or delete existing records.
+
+### Portfolio and role-workspace updates
+- Career DNA now uses a seven-step assessment wizard (interests, education, skills, preferred career areas, work preferences, goals and answer-based report).
+- Portfolio Builder now includes a six-template gallery, accent-color selection, typography selection, subtle preview animation toggle and a live preview. Portfolio content and theme settings are saved with the existing portfolio record.
+- Role-specific Student, Job Seeker, Employer, Mentor and Admin workspace pages now support authenticated create / edit / delete records and case-insensitive partial search. Pages that map to existing job and application APIs open the relevant recruitment tabs.
+- Added an additive Prisma migration for job category, experience level, education level, vacancy count, internship duration and allowance fields.
+- Job advertisement and application uploads accept PDF, PNG, JPEG and ZIP; maximum 5 MB per file and up to 3 files per upload. The API validates file signatures as well as MIME types.
 
 ### Google and Facebook sign-in setup
 Create OAuth applications in the Google Cloud Console and Meta for Developers. Add these callback URLs to the provider configuration:
@@ -179,7 +195,8 @@ For a fresh local development database, after setting `DATABASE_URL` run:
 
 ```powershell
 npx prisma generate
-npx prisma db push
+npx prisma migrate status
+npx prisma migrate deploy
 npm run seed
 ```
 

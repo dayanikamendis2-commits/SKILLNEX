@@ -7,16 +7,23 @@ const router = Router();
 router.use(authenticate);
 
 const modules = new Set([
-  "career-dna","jobs","recruitment","job-match","cv-studio","skill-gap","roadmap",
+  "career-dna","jobs","recruitment","employer","job-match","cv-studio","skill-gap","roadmap",
   "interviews","learning","portfolio","skill-passport","insights","communication",
-  "mentors","community","analytics","settings"
+  "mentors","community","analytics","settings",
+  "student-learning-progress","student-career-goals","student-project-showcase","student-mentorship",
+  "job-seeker-applications","job-seeker-saved-jobs","job-seeker-interview-calendar","job-seeker-search-tracker",
+  "employer-company-profile","employer-job-management","employer-applicant-pipeline","employer-interview-scheduler","employer-recruitment-reports","employer-internship-management","employer-candidate-shortlisting","employer-saved-candidates",
+  "mentor-profile","mentor-requests","mentor-availability","mentor-mentees","mentor-knowledge","mentor-discovery","mentor-session-scheduler","mentor-session-history","mentor-reviews",
+  "admin-employer-verification","admin-job-moderation","admin-learning-management","admin-community-moderation","admin-ai-monitoring","admin-platform-analytics","admin-audit-logs","admin-notifications-management",
+  "common-profile","common-notifications","common-support"
 ]);
 const actions = ["view","create","update","delete"];
+const commonModules = ["common-profile","common-notifications","common-support"];
 const defaults: Record<string, string[]> = {
-  STUDENT: [...modules],
-  JOB_SEEKER: [...modules].filter(x => x !== "career-dna"),
-  EMPLOYER: ["jobs","recruitment","analytics","community","settings"],
-  MENTOR: ["interviews","mentors","portfolio","community","analytics","settings"],
+  STUDENT: ["career-dna","jobs","job-match","cv-studio","skill-gap","roadmap","interviews","learning","portfolio","skill-passport","insights","communication","mentors","community","analytics","settings","student-learning-progress","student-career-goals","student-project-showcase","student-mentorship",...commonModules],
+  JOB_SEEKER: ["jobs","recruitment","job-match","cv-studio","skill-gap","roadmap","interviews","learning","portfolio","skill-passport","insights","communication","mentors","analytics","settings","job-seeker-applications","job-seeker-saved-jobs","job-seeker-interview-calendar","job-seeker-search-tracker",...commonModules],
+  EMPLOYER: ["jobs","recruitment","employer","analytics","community","settings","employer-company-profile","employer-job-management","employer-applicant-pipeline","employer-interview-scheduler","employer-recruitment-reports","employer-internship-management","employer-candidate-shortlisting","employer-saved-candidates",...commonModules],
+  MENTOR: ["interviews","mentors","portfolio","community","analytics","settings","mentor-profile","mentor-requests","mentor-availability","mentor-mentees","mentor-knowledge","mentor-discovery","mentor-session-scheduler","mentor-session-history","mentor-reviews",...commonModules],
   ADMIN: [...modules]
 };
 async function allowed(role: string, module: string, action: string) {

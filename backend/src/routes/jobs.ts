@@ -40,7 +40,12 @@ router.get("/", async (req: AuthRequest, res) => {
   const mode = String(req.query.mode || "").trim();
   const type = String(req.query.type || "").trim();
   const skills = String(req.query.skills || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
-  const jobs = await prisma.job.findMany({ where: { status: "PUBLISHED", ...(q ? { OR: [{ title: { contains: q, mode: "insensitive" as const } }, { companyName: { contains: q, mode: "insensitive" as const } }, { skills: { hasSome: [q] } }] } : {}), ...(location ? { location: { contains: location, mode: "insensitive" as const } } : {}), ...(mode ? { workMode: mode } : {}), ...(type ? { employmentType: type } : {}) }, include: { employer: { select: { fullName: true, avatarUrl: true } }, _count: { select: { applications: true } } }, orderBy: { createdAt: "desc" } });
+  const experienceLevel = String(req.query.experienceLevel || "").trim();
+  const educationLevel = String(req.query.educationLevel || "").trim();
+  const category = String(req.query.category || "").trim();
+  const salaryMin = req.query.salaryMin !== undefined ? Number(req.query.salaryMin) : undefined;
+  const salaryMax = req.query.salaryMax !== undefined ? Number(req.query.salaryMax) : undefined;
+  const jobs = await prisma.job.findMany({ where: { status: "PUBLISHED", ...(q ? { OR: [{ title: { contains: q, mode: "insensitive" as const } }, { companyName: { contains: q, mode: "insensitive" as const } }, { skills: { hasSome: [q] } }] } : {}), ...(location ? { location: { contains: location, mode: "insensitive" as const } } : {}), ...(mode ? { workMode: mode } : {}), ...(type ? { employmentType: type } : {}), ...(experienceLevel ? { experienceLevel } : {}), ...(educationLevel ? { educationLevel } : {}), ...(category ? { category: { contains: category, mode: "insensitive" as const } } : {}), ...(salaryMin !== undefined && Number.isFinite(salaryMin) ? { salaryMax: { gte: salaryMin } } : {}), ...(salaryMax !== undefined && Number.isFinite(salaryMax) ? { salaryMin: { lte: salaryMax } } : {}) }, include: { employer: { select: { fullName: true, avatarUrl: true } }, _count: { select: { applications: true } } }, orderBy: { createdAt: "desc" } });
   const saved = await prisma.savedJob.findMany({ where: { userId: req.user!.id }, select: { jobId: true } });
   const savedIds = new Set(saved.map(x => x.jobId));
   res.json({ jobs: jobs.map(j => { const { attachments, ...summary } = j; return { ...summary, saved: savedIds.has(j.id), matchScore: skills.length ? Math.round(skills.filter(s => j.skills.some(k => k.toLowerCase() === s)).length / skills.length * 100) : null }; }) });
@@ -50,11 +55,15 @@ router.post("/", async (req: AuthRequest, res) => {
   if (!employerRoles.includes(req.user!.role)) return res.status(403).json({ message: "Only employer accounts can publish jobs." });
   const b = req.body;
   if (!b.title?.trim() || !b.companyName?.trim() || !b.description?.trim()) return res.status(400).json({ message: "Job title, company and description are required." });
+  const minSalary = b.salaryMin === "" || b.salaryMin == null ? null : Number(b.salaryMin);
+  const maxSalary = b.salaryMax === "" || b.salaryMax == null ? null : Number(b.salaryMax);
+  if ((minSalary !== null && (!Number.isFinite(minSalary) || minSalary < 0)) || (maxSalary !== null && (!Number.isFinite(maxSalary) || maxSalary < 0)) || (minSalary !== null && maxSalary !== null && minSalary > maxSalary)) return res.status(400).json({ message: "Enter a valid salary range; minimum salary cannot exceed maximum salary." });
+  if (b.applicationDeadline && !Number.isFinite(new Date(b.applicationDeadline).getTime())) return res.status(400).json({ message: "Enter a valid application deadline." });
   const uploadError = validateUploads(b.attachments); if (uploadError) return res.status(400).json({ message: uploadError });
   for (const key of ["facebookUrl", "websiteUrl", "linkedinUrl", "whatsappUrl"]) if (b[key] && !safeUrl(b[key])) return res.status(400).json({ message: `Enter a valid https:// link for ${key}.` });
   const resourceLinks = Array.isArray(b.resourceLinks) ? b.resourceLinks.slice(0, 10).map((item: any) => ({ label: String(item.label || "Advertisement link").slice(0, 80), url: safeUrl(item.url) })).filter((item: any) => item.url) : [];
   if (Array.isArray(b.resourceLinks) && resourceLinks.length !== b.resourceLinks.length) return res.status(400).json({ message: "Every advertisement resource link must be a valid http or https URL." });
-  const job = await prisma.job.create({ data: { employerId: req.user!.id, title: String(b.title).trim(), companyName: String(b.companyName).trim(), location: b.location || null, workMode: b.workMode || "On-site", employmentType: b.employmentType || "Full-time", salaryMin: b.salaryMin ? Number(b.salaryMin) : null, salaryMax: b.salaryMax ? Number(b.salaryMax) : null, currency: b.currency || "LKR", description: String(b.description), responsibilities: b.responsibilities || null, requirements: b.requirements || null, attachments: b.attachments || undefined, resourceLinks: resourceLinks.length ? resourceLinks : undefined, whatsappUrl: safeUrl(b.whatsappUrl), facebookUrl: safeUrl(b.facebookUrl), websiteUrl: safeUrl(b.websiteUrl), linkedinUrl: safeUrl(b.linkedinUrl), skills: Array.isArray(b.skills) ? b.skills.map(String).slice(0, 40) : [], applicationDeadline: b.applicationDeadline ? new Date(b.applicationDeadline) : null, status: b.publish ? "PUBLISHED" : "DRAFT" } });
+  const job = await prisma.job.create({ data: { employerId: req.user!.id, title: String(b.title).trim(), companyName: String(b.companyName).trim(), category: b.category ? String(b.category).trim().slice(0,100) : null, experienceLevel: b.experienceLevel ? String(b.experienceLevel).trim().slice(0,80) : null, educationLevel: b.educationLevel ? String(b.educationLevel).trim().slice(0,100) : null, vacancyCount: Math.min(1000, Math.max(1, Number(b.vacancyCount) || 1)), internshipDuration: b.internshipDuration ? String(b.internshipDuration).trim().slice(0,80) : null, allowance: b.allowance ? Math.max(0, Number(b.allowance) || 0) : null, location: b.location || null, workMode: b.workMode || "On-site", employmentType: b.employmentType || "Full-time", salaryMin: minSalary, salaryMax: maxSalary, currency: b.currency || "LKR", description: String(b.description), responsibilities: b.responsibilities || null, requirements: b.requirements || null, attachments: b.attachments || undefined, resourceLinks: resourceLinks.length ? resourceLinks : undefined, whatsappUrl: safeUrl(b.whatsappUrl), facebookUrl: safeUrl(b.facebookUrl), websiteUrl: safeUrl(b.websiteUrl), linkedinUrl: safeUrl(b.linkedinUrl), skills: Array.isArray(b.skills) ? b.skills.map(String).slice(0, 40) : [], applicationDeadline: b.applicationDeadline ? new Date(b.applicationDeadline) : null, status: b.publish ? "PUBLISHED" : "DRAFT" } });
   res.status(201).json({ job });
 });
 
@@ -79,6 +88,25 @@ router.get("/:id", async (req: AuthRequest, res) => {
   if (!job || (job.status !== "PUBLISHED" && job.employerId !== req.user!.id && req.user!.role !== "ADMIN")) return res.status(404).json({ message: "Job advertisement not found." });
   const existing = await prisma.jobApplication.findUnique({ where: { jobId_applicantId: { jobId: job.id, applicantId: req.user!.id } }, select: { id: true, status: true } });
   res.json({ job, application: existing });
+});
+
+router.patch("/:id", async (req: AuthRequest, res) => {
+  if (!employerRoles.includes(req.user!.role)) return res.status(403).json({ message: "Employer access required." });
+  const existing = await prisma.job.findFirst({ where: { id: req.params.id, employerId: req.user!.id } });
+  if (!existing) return res.status(404).json({ message: "Job post not found." });
+  const b = req.body || {};
+  if (!b.title?.trim() || !b.companyName?.trim() || !b.description?.trim()) return res.status(400).json({ message: "Job title, company and description are required." });
+  const minSalary = b.salaryMin === "" || b.salaryMin == null ? null : Number(b.salaryMin);
+  const maxSalary = b.salaryMax === "" || b.salaryMax == null ? null : Number(b.salaryMax);
+  if ((minSalary !== null && (!Number.isFinite(minSalary) || minSalary < 0)) || (maxSalary !== null && (!Number.isFinite(maxSalary) || maxSalary < 0)) || (minSalary !== null && maxSalary !== null && minSalary > maxSalary)) return res.status(400).json({ message: "Enter a valid salary range; minimum salary cannot exceed maximum salary." });
+  if (b.applicationDeadline && !Number.isFinite(new Date(b.applicationDeadline).getTime())) return res.status(400).json({ message: "Enter a valid application deadline." });
+  const uploadError = validateUploads(b.attachments); if (uploadError) return res.status(400).json({ message: uploadError });
+  for (const key of ["facebookUrl", "websiteUrl", "linkedinUrl", "whatsappUrl"]) if (b[key] && !safeUrl(b[key])) return res.status(400).json({ message: `Enter a valid https:// link for ${key}.` });
+  const resourceLinks = Array.isArray(b.resourceLinks) ? b.resourceLinks.slice(0, 10).map((item: any) => ({ label: String(item.label || "Advertisement link").slice(0, 80), url: safeUrl(item.url) })).filter((item: any) => item.url) : [];
+  if (Array.isArray(b.resourceLinks) && resourceLinks.length !== b.resourceLinks.length) return res.status(400).json({ message: "Every advertisement resource link must be a valid http or https URL." });
+  const job = await prisma.job.update({ where: { id: existing.id }, data: { title: String(b.title).trim(), companyName: String(b.companyName).trim(), category: b.category ? String(b.category).trim().slice(0,100) : null, experienceLevel: b.experienceLevel ? String(b.experienceLevel).trim().slice(0,80) : null, educationLevel: b.educationLevel ? String(b.educationLevel).trim().slice(0,100) : null, vacancyCount: Math.min(1000, Math.max(1, Number(b.vacancyCount) || 1)), internshipDuration: b.internshipDuration ? String(b.internshipDuration).trim().slice(0,80) : null, allowance: b.allowance ? Math.max(0, Number(b.allowance) || 0) : null, location: b.location || null, workMode: b.workMode || "On-site", employmentType: b.employmentType || "Full-time", salaryMin: minSalary, salaryMax: maxSalary, description: String(b.description), responsibilities: b.responsibilities || null, requirements: b.requirements || null, attachments: b.attachments || undefined, resourceLinks: resourceLinks, whatsappUrl: safeUrl(b.whatsappUrl), facebookUrl: safeUrl(b.facebookUrl), websiteUrl: safeUrl(b.websiteUrl), linkedinUrl: safeUrl(b.linkedinUrl), skills: Array.isArray(b.skills) ? b.skills.map(String).slice(0, 40) : [], applicationDeadline: b.applicationDeadline ? new Date(b.applicationDeadline) : null, status: b.publish ? "PUBLISHED" : "DRAFT" } });
+  await prisma.auditLog.create({ data: { actorId: req.user!.id, action: "JOB_UPDATED", targetId: job.id, details: JSON.stringify({ status: job.status }) } });
+  res.json({ job });
 });
 
 router.patch("/:id/status", async (req: AuthRequest, res) => {
