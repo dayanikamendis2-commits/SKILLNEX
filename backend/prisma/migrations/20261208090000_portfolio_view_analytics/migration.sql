@@ -1,0 +1,1 @@
+ALTER TABLE "PublicPortfolio" ADD COLUMN "views" INTEGER NOT NULL DEFAULT 0;
