@@ -1,4 +1,4 @@
-import { Router } from "express";
+﻿import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { prisma } from "../server";
 import { authenticate, adminOnly, AuthRequest } from "../middleware/auth";
@@ -42,19 +42,19 @@ router.patch("/:id", async (req: AuthRequest, res) => {
   const allowedStatus = ["ACTIVE", "INACTIVE", "SUSPENDED"];
   if (role && !allowedRoles.includes(role)) return res.status(400).json({ message: "Invalid role." });
   if (status && !allowedStatus.includes(status)) return res.status(400).json({ message: "Invalid status." });
-  if (req.params.id === req.user!.id && (status === "INACTIVE" || status === "SUSPENDED" || role && role !== "ADMIN"))
+  if (String(req.params.id) === req.user!.id && (status === "INACTIVE" || status === "SUSPENDED" || role && role !== "ADMIN"))
     return res.status(400).json({ message: "You cannot deactivate or remove your own administrator access." });
   try {
-    const user = await prisma.user.update({ where: { id: req.params.id }, data: { fullName, role, status, headline, location }, select: { id: true, fullName: true, email: true, role: true, status: true, emailVerified: true } });
+    const user = await prisma.user.update({ where: { id: String(req.params.id) }, data: { fullName, role, status, headline, location }, select: { id: true, fullName: true, email: true, role: true, status: true, emailVerified: true } });
     await prisma.auditLog.create({ data: { actorId: req.user!.id, action: "USER_UPDATED", targetId: user.id, details: "Updated user account" } });
     res.json({ user });
   } catch { res.status(404).json({ message: "User not found." }); }
 });
 
 router.delete("/:id", async (req: AuthRequest, res) => {
-  if (req.params.id === req.user!.id) return res.status(400).json({ message: "You cannot deactivate your own account." });
+  if (String(req.params.id) === req.user!.id) return res.status(400).json({ message: "You cannot deactivate your own account." });
   try {
-    const user = await prisma.user.update({ where: { id: req.params.id }, data: { status: "INACTIVE" }, select: { id: true } });
+    const user = await prisma.user.update({ where: { id: String(req.params.id) }, data: { status: "INACTIVE" }, select: { id: true } });
     await prisma.auditLog.create({ data: { actorId: req.user!.id, action: "USER_DEACTIVATED", targetId: user.id } });
     res.json({ message: "User deactivated." });
   } catch { res.status(404).json({ message: "User not found." }); }

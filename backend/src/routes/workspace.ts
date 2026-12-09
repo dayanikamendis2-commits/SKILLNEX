@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { Prisma } from "@prisma/client";
 import { prisma } from "../server";
 import { authenticate, AuthRequest } from "../middleware/auth";
 
@@ -49,8 +48,8 @@ router.post("/:module", async (req: AuthRequest, res) => {
   if (!modules.has(module)) return res.status(404).json({ message: "Workspace module not found." });
   if (!await allowed(req.user!.role, module, "create")) return res.status(403).json({ message: "You do not have permission to create records here." });
   if (!req.body.data || typeof req.body.data !== "object" || Array.isArray(req.body.data)) return res.status(400).json({ message: "A record object is required." });
-  const data = req.body.data as Prisma.InputJsonValue;
-  const record = await prisma.workspaceRecord.create({ data: { userId: req.user!.id, module, data } });
+  const data = req.body.data;
+  const record = await prisma.workspaceRecord.create({ data: { userId: req.user!.id, module, data: data as never } });
   await audit(req.user!.id, "WORKSPACE_CREATE", record.id, module);
   res.status(201).json({ record });
 });
@@ -61,7 +60,7 @@ router.put("/:module/:id", async (req: AuthRequest, res) => {
   const existing = await prisma.workspaceRecord.findFirst({ where: { id: String(req.params.id), userId: req.user!.id, module } });
   if (!existing) return res.status(404).json({ message: "Record not found." });
   if (!req.body.data || typeof req.body.data !== "object" || Array.isArray(req.body.data)) return res.status(400).json({ message: "A record object is required." });
-  const record = await prisma.workspaceRecord.update({ where: { id: existing.id }, data: { data: req.body.data as Prisma.InputJsonValue } });
+  const record = await prisma.workspaceRecord.update({ where: { id: existing.id }, data: { data: req.body.data as never } });
   await audit(req.user!.id, "WORKSPACE_UPDATE", record.id, module);
   res.json({ record });
 });

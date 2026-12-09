@@ -31,7 +31,7 @@ router.put("/me", authenticate, portfolioRoles, async (req: AuthRequest, res) =>
   const profileUrls = ["website", "github", "linkedin", "profileImageUrl"];
   if (profileUrls.some(key => !isSafeWebUrl((data as any)[key]))) return res.status(400).json({ message: "Profile links and image URLs must use http or https." });
   if (Array.isArray((data as any).projects) && (data as any).projects.some((project: any) => ["imageUrl", "githubUrl", "liveUrl", "link"].some(key => !isSafeWebUrl(project?.[key])))) return res.status(400).json({ message: "Project links and image URLs must use http or https." });
-  const requestedSlug = slugify(String(slug || req.user!.fullName));
+  const requestedSlug = slugify(String(slug || req.user!.fullName || "career-profile"));
   const conflict = await prisma.publicPortfolio.findFirst({ where: { slug: requestedSlug, NOT: { userId: req.user!.id } } });
   if (conflict) return res.status(409).json({ message: "That portfolio URL is already in use. Choose another URL." });
   const portfolio = await prisma.publicPortfolio.upsert({ where: { userId: req.user!.id }, create: { userId: req.user!.id, slug: requestedSlug, data, published: Boolean(published) }, update: { slug: requestedSlug, data, published: Boolean(published) } });
